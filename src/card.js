@@ -77,6 +77,7 @@ export class WeekPlannerCard extends LitElement {
     _weatherForecast = null;
     _showLocation;
     _hidePastEvents;
+    _scrollPastEvents;
     _hideAllDayEvents;
     _hideDaysWithoutEvents;
     _hideTodayWithoutEvents;
@@ -129,6 +130,7 @@ export class WeekPlannerCard extends LitElement {
             locale: 'en',
             showLocation: false,
             hidePastEvents: false,
+            scrollPastEvents: false,
             hideDaysWithoutEvents: false,
             hideTodayWithoutEvents: false,
             combineSimilarEvents: false,
@@ -188,6 +190,7 @@ export class WeekPlannerCard extends LitElement {
         this._showDescription = config.showDescription ?? false;
         this._showLocation = config.showLocation ?? false;
         this._hidePastEvents = config.hidePastEvents ?? false;
+        this._scrollPastEvents = config.scrollPastEvents ?? false;
         this._hideAllDayEvents = config.hideAllDayEvents ?? false;
         this._hideDaysWithoutEvents = config.hideDaysWithoutEvents ?? false;
         this._hideTodayWithoutEvents = config.hideTodayWithoutEvents ?? false;
@@ -1094,7 +1097,9 @@ export class WeekPlannerCard extends LitElement {
             }
         }
 
-        let numberOfEvents = 0;
+        // Collect the sorted events for every day that is shown
+        let candidateDays = [];
+        let totalNumberOfEvents = 0;
         while (startDate < endDate) {
             if (!this._hideWeekend || startDate.weekday < 6) {
                 let events = [];
@@ -1102,36 +1107,62 @@ export class WeekPlannerCard extends LitElement {
 
                 const dateKey = startDate.toISODate();
                 if (this._events.hasOwnProperty(dateKey) && !isOutsideMonth) {
-                    events = this._events[dateKey].sort((event1, event2) => {
+                    events = [...this._events[dateKey]].sort((event1, event2) => {
                         if (this._calendarEvents[event1].start.toISO() === this._calendarEvents[event2].start.toISO()) {
                             return this._calendarEvents[event1].calendarSorting < this._calendarEvents[event2].calendarSorting ? 1 : (this._calendarEvents[event1].calendarSorting > this._calendarEvents[event2].calendarSorting) ? -1 : 0;
                         }
 
                         return this._calendarEvents[event1].start > this._calendarEvents[event2].start ? 1 : -1;
                     });
-
-                    const previousNumberOfEvents = numberOfEvents;
-                    numberOfEvents += events.length;
-
-                    if (this._maxEvents > 0 && numberOfEvents > this._maxEvents) {
-                        events.splice(this._maxEvents - numberOfEvents);
-                    }
+                    totalNumberOfEvents += events.length;
                 }
 
-                days.push({
+                candidateDays.push({
                     date: startDate,
                     events: events,
                     weather: isOutsideMonth ? null : (weatherForecast[dateKey] ?? null),
                     class: this._getDayClass(startDate) + (isOutsideMonth ? ' outside-month' : ''),
                     isOutsideMonth: isOutsideMonth
                 });
-
-                if (this._maxEvents > 0 && numberOfEvents >= this._maxEvents) {
-                    break;
-                }
             }
 
             startDate = startDate.plus({ days: 1 });
+        }
+
+        // When there are more events than maxEvents, hide just enough past events so the last event fits
+        let pastEventsToHide = 0;
+        if (this._scrollPastEvents && this._maxEvents > 0 && totalNumberOfEvents > this._maxEvents) {
+            pastEventsToHide = totalNumberOfEvents - this._maxEvents;
+        }
+
+        let numberOfEvents = 0;
+        const now = DateTime.now();
+        for (const day of candidateDays) {
+            let events = day.events;
+
+            if (pastEventsToHide > 0) {
+                events = events.filter((eventKey) => {
+                    if (pastEventsToHide > 0 && this._calendarEvents[eventKey].end < now) {
+                        pastEventsToHide--;
+                        return false;
+                    }
+                    return true;
+                });
+            }
+
+            numberOfEvents += events.length;
+            if (this._maxEvents > 0 && numberOfEvents > this._maxEvents) {
+                events.splice(this._maxEvents - numberOfEvents);
+            }
+
+            days.push({
+                ...day,
+                events: events
+            });
+
+            if (this._maxEvents > 0 && numberOfEvents >= this._maxEvents) {
+                break;
+            }
         }
 
         this._days = days;

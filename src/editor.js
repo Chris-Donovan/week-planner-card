@@ -126,6 +126,7 @@ export class WeekPlannerCardEditor extends LitElement {
                     html`
                         ${this.addTextField('maxEvents', 'Maximum number of events (0 is no maximum)', 'number', 0)}
                         ${this.addBooleanField('hidePastEvents', 'Hide past events')}
+                        ${this.addBooleanField('scrollPastEvents', 'Hide past events only when needed to fit the last event within the maximum number of events')}
                         ${this.addBooleanField('hideAllDayEvents', 'Hide all day events')}
                         ${this.addSelectField('multiDayMode', 'Multi day mode', [
                             {
