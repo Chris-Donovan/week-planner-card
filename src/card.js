@@ -816,6 +816,7 @@ export class WeekPlannerCard extends LitElement {
         }
 
         let calendarNumber = 0;
+        let calendarResponses = [];
         this._calendars.forEach(calendar => {
             if (!calendar.entity || !this.hass.states[calendar.entity]) {
                 return;
@@ -845,25 +846,10 @@ export class WeekPlannerCard extends LitElement {
                 }
 
                 this._calendarErrors[currentCalendarNumber] = '';
-
-                response.forEach(event => {
-                    if (this._isFilterEvent(event, calendar.filter ?? '')) {
-                        return;
-                    }
-
-                    let startDate = this._convertApiDate(event.start);
-                    let endDate = this._convertApiDate(event.end);
-                    if (this._hidePastEvents && endDate < now) {
-                        return;
-                    }
-                    let fullDay = this._isFullDay(startDate, endDate);
-
-                    if (!fullDay && !this._isSameDay(startDate, endDate)) {
-                        this._handleMultiDayEvent(event, startDate, endDate, calendar);
-                    } else {
-                        this._addEvent(event, startDate, endDate, fullDay, calendar);
-                    }
-                });
+                calendarResponses[currentCalendarNumber] = {
+                    calendar: calendar,
+                    events: response
+                };
 
                 this._loading--;
             }).catch(error => {
@@ -876,6 +862,9 @@ export class WeekPlannerCard extends LitElement {
         let checkLoading = window.setInterval(() => {
             if (this._loading === 0) {
                 clearInterval(checkLoading);
+                if (this._startDate.toISO() === runStartdate) {
+                    this._processCalendarResponses(calendarResponses.filter(Boolean), now);
+                }
                 this._updateCard();
                 this._updateLoader();
 
@@ -888,6 +877,82 @@ export class WeekPlannerCard extends LitElement {
         }, 50);
 
         this._loading--;
+    }
+
+    _processCalendarResponses(calendarResponses, now) {
+        const shadowTitles = this._getShadowTitles(calendarResponses);
+
+        calendarResponses.forEach(({ calendar, events }) => {
+            events.forEach(event => {
+                if (calendar.shadow) {
+                    const shadowKey = this._convertApiDate(event.start).toISO() + '-' + this._convertApiDate(event.end).toISO();
+                    const shadowTitle = shadowTitles[calendar.shadow]?.[shadowKey];
+                    if (shadowTitle !== undefined) {
+                        event = {
+                            ...event,
+                            summary: shadowTitle,
+                            shadowTitle: shadowTitle
+                        };
+                    }
+                }
+
+                if (this._isFilterEvent(event, calendar.filter ?? '')) {
+                    return;
+                }
+
+                let startDate = this._convertApiDate(event.start);
+                let endDate = this._convertApiDate(event.end);
+                if (this._hidePastEvents && endDate < now) {
+                    return;
+                }
+                let fullDay = this._isFullDay(startDate, endDate);
+
+                if (!fullDay && !this._isSameDay(startDate, endDate)) {
+                    this._handleMultiDayEvent(event, startDate, endDate, calendar);
+                } else {
+                    this._addEvent(event, startDate, endDate, fullDay, calendar);
+                }
+            });
+        });
+    }
+
+    /**
+     * Collect the titles of events on calendars that are used as a shadow by another calendar,
+     * keyed by shadow calendar entity and then by event start and end time
+     *
+     * @param {Array} calendarResponses
+     * @returns {Object}
+     */
+    _getShadowTitles(calendarResponses) {
+        const shadowEntities = calendarResponses
+            .map(({ calendar }) => calendar.shadow)
+            .filter(Boolean);
+
+        const shadowTitles = {};
+        calendarResponses.forEach(({ calendar, events }) => {
+            if (shadowEntities.indexOf(calendar.entity) === -1) {
+                return;
+            }
+
+            shadowTitles[calendar.entity] = shadowTitles[calendar.entity] ?? {};
+            events.forEach(event => {
+                if (this._isFilterEvent(event, calendar.filter ?? '')) {
+                    return;
+                }
+
+                const title = this._filterEventSummary(event, calendar);
+                if (!title) {
+                    return;
+                }
+
+                const shadowKey = this._convertApiDate(event.start).toISO() + '-' + this._convertApiDate(event.end).toISO();
+                if (!shadowTitles[calendar.entity].hasOwnProperty(shadowKey)) {
+                    shadowTitles[calendar.entity][shadowKey] = title;
+                }
+            });
+        });
+
+        return shadowTitles;
     }
 
     _clearUpdateEventsTimeouts() {
@@ -955,6 +1020,11 @@ export class WeekPlannerCard extends LitElement {
     }
 
     _filterEventSummary(event, calendar) {
+        // Titles taken from a shadow calendar have already been filtered by that calendar
+        if (event.shadowTitle !== undefined) {
+            return event.shadowTitle;
+        }
+
         let summary = calendar.eventTitleField ? event[calendar.eventTitleField] : event.summary;
 
         if (!summary) {

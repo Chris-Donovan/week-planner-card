@@ -114,6 +114,7 @@ When `days` is set to `month` and `startingDay` is configured as a specific week
 | `replaceTitleText` | object  | optional     | See [Replace title text](#replace-title-text) | Replace title text                                     | 1.12.0  |
 | `hideInLegend`     | boolean | false        | `false` \| `true`                             | Do not show the calendar in the legend                 | 1.8.0   |
 | `initiallyHidden`  | boolean | false        | `false` \| `true`                             | Initially hide the calendar                            | 1.13.0  |
+| `shadow`           | string  | optional     | `calendar.my_other_calendar`                  | Use the event title from this calendar when an event has the same start and end time. The other calendar must also be configured in the card. Useful with `combineSimilarEvents` for free/busy calendars | 1.15.0  |
 
 ### Texts
 
